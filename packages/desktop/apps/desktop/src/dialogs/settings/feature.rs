@@ -229,11 +229,13 @@ impl Feature<App> for SettingsFeature {
         builder
             .register_slot(&SETTINGS_SCREEN)
             .register_slot(&SETTINGS_PAGES)
+            .register_slot(&super::history::HISTORY)
             .register_slot(&super::split::SETTINGS_SPLIT);
         builder.add_setup("settings.split_waker", |s, w| {
             rune::split::set_stale_build_waker(w.clone());
             s.kernel.slots.get_or_default_mut_untracked(&super::split::SETTINGS_SPLIT).set_waker(w);
         });
+        builder.schedule(stage::REACT_STATUS, "settings.history", super::history::poll);
         builder.add_command(
             CommandEntry::<App>::from_key(
                 "settings",

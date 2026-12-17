@@ -101,6 +101,7 @@ fn compute_stamp(s: &dyn SettingsHost) -> (IndexStamp, IndexInputs) {
     let settings_bits = u8::from(cfg.model_roles()) | (u8::from(cfg.new_navigation.mode != NavMode::Tabs) << 3);
 
     let mut vh = DefaultHasher::new();
+    s.database_tab().hash(&mut vh);
     for row in crate::preferences::all() {
         if row.search.is_some() {
             row.is_visible(s).hash(&mut vh);

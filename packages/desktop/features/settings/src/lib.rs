@@ -23,6 +23,7 @@ pub mod prefs;
 pub mod search;
 pub mod shell;
 pub mod stored;
+pub(crate) use stored::persist_settings_diff;
 pub mod types;
 
 use std::collections::BTreeMap;
@@ -31,7 +32,7 @@ use rune::{Color, Key, KeyEvent, Tx};
 use serde_json::{Map, Value, json};
 
 pub use host::{
-    AboutInfo, CommandItem, HttpServer, PluginPageMeta, PluginSearchItem, PluginServerInfo, ProviderRow, ServerEntry, ServerKind, SettingsConfig, SettingsHost, build_channel,
+    AboutInfo, CommandItem, DatabaseTab, HttpServer, PluginPageMeta, PluginSearchItem, PluginServerInfo, ProviderRow, ServerEntry, ServerKind, SettingsConfig, SettingsHost, build_channel,
     build_version, configure,
 };
 pub use jobs::{SettingsJob, SettingsReply, SettingsRequest, apply_reply, execute_request};
@@ -106,6 +107,8 @@ pub struct Settings {
     pub snooze_tabs: Option<bool>,
     /// Flatten Code Mode scripts into native rows (`newCodeModeTimeline`, default true, `opencode#67515`).
     pub new_code_mode_timeline: Option<bool>,
+    /// Only exposes local database controls. Compression is a separate server action.
+    pub database_tab: bool,
     /// Experimental › Media in the timeline (`general.transcriptMedia`, `opencode#68464`).
     pub transcript_media: Option<bool>,
     /// Experimental › Model favorites preset menu (`general.modelPresets`, `opencode#69456`).
@@ -220,6 +223,7 @@ impl Default for Settings {
             styled_menus: None,
             snooze_tabs: None,
             new_code_mode_timeline: None,
+            database_tab: false,
             transcript_media: None,
             model_presets: None,
             model_presets_list: None,
@@ -274,6 +278,8 @@ impl Settings {
             if let Some(on) = self.styled_menus { m.insert("styledMenus".into(), json!(on)); }
             if let Some(on) = self.snooze_tabs { m.insert("snoozeTabs".into(), json!(on)); }
             if let Some(on) = self.new_code_mode_timeline { m.insert("newCodeModeTimeline".into(), json!(on)); }
+            // persist_settings_diff only writes keys present in the new snapshot.
+            m.insert("databaseTab".into(), self.database_tab.into());
             if let Some(on) = self.transcript_media { m.insert("transcriptMedia".into(), json!(on)); }
             if let Some(on) = self.model_presets { m.insert("modelPresets".into(), json!(if on { "group" } else { "off" })); }
             if let Some(on) = self.model_presets_list { m.insert("modelPresetsList".into(), json!(on)); }
@@ -370,6 +376,7 @@ impl Settings {
             styled_menus: v["styledMenus"].as_bool(),
             snooze_tabs: v["snoozeTabs"].as_bool(),
             new_code_mode_timeline: v["newCodeModeTimeline"].as_bool(),
+            database_tab: v["databaseTab"].as_bool().unwrap_or(false),
             transcript_media: v["transcriptMedia"].as_bool(),
             model_presets: v["modelPresets"].as_str().map(|s| s != "off").or_else(|| v["modelPresets"].as_bool()),
             model_presets_list: v["modelPresetsList"].as_bool(),
@@ -631,20 +638,6 @@ pub fn change_settings(host: &mut dyn SettingsHost, f: impl FnOnce(&mut Settings
     f(host.settings_mut());
     persist_settings_diff(host.persists(), &before, host.settings());
     host.on_settings_changed();
-}
-
-pub(crate) fn persist_settings_diff(persists: bool, before: &Value, settings: &Settings) {
-    if !persists {
-        return;
-    }
-    let after = settings.to_json();
-    let mut saved = load().to_json();
-    if let (Some(after), Some(saved), Some(before)) = (after.as_object(), saved.as_object_mut(), before.as_object()) {
-        for (k, v) in after.iter().filter(|(k, v)| before.get(*k) != Some(*v)) {
-            saved.insert(k.clone(), v.clone());
-        }
-    }
-    save(&Settings::from_json(&saved));
 }
 
 pub fn set_show_agent(host: &mut dyn SettingsHost, on: bool) { change_settings(host, |s| s.show_agent = on); }

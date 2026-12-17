@@ -521,6 +521,23 @@ export type VcsFileStatus = {
 
 export type VcsBranchList = Array<string>
 
+export type HistoryStorageStatus = {
+  available: boolean
+  protected?: boolean | undefined
+  phase: "off" | "packing" | "ready" | "restoring" | "paused" | "failed"
+  direction: "pack" | "restore"
+  revision: number
+  scanned: number
+  total: number
+  changed: number
+  errors: number
+  before: number
+  after: number
+  elapsed: number
+  file: number
+  free: number
+}
+
 export type WebSearchID = string
 
 export type WebSearchResult = { url: string; title?: string; content?: string; time: { published?: number } }
@@ -3189,6 +3206,7 @@ export type ConfigEntry =
           opencode_api?: boolean
           idle_compaction?: boolean
           compaction_jobs?: boolean
+          history_storage?: boolean
           sqlite_fts?: boolean
           portkey?: boolean
           bifrost?: boolean
@@ -5912,6 +5930,12 @@ export type ExperimentalMigrationV1StatusOutput =
   | { status: "required" | "completed" }
   | { status: "running"; progress: { label: string; numerator?: number | undefined; denominator?: number | undefined } }
   | { status: "error"; error: string }
+
+export type ExperimentalHistoryStatusOutput = HistoryStorageStatus
+
+export type ExperimentalHistoryChangeInput = { readonly action: "enable" | "disable" | "pause" | "resume" | "restore" }
+
+export type ExperimentalHistoryChangeOutput = HistoryStorageStatus
 
 export type WebsearchProvidersInput = { readonly location?: { readonly directory?: string | undefined } | undefined }
 

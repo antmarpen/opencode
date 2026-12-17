@@ -4,6 +4,7 @@ pub use opencode_feature_settings::*;
 
 mod feature;
 pub(crate) mod split;
+mod history;
 mod updater_fallback;
 #[cfg(all(not(target_arch = "wasm32"), feature = "stories"))]
 mod stories;
@@ -257,6 +258,10 @@ impl SettingsHost for App {
     fn play_sound(&mut self, id: &str) {
         crate::sounds::play(id);
     }
+
+    fn database_tab(&self) -> DatabaseTab { history::tab(self) }
+    fn refresh_database(&mut self) { history::refresh(self) }
+    fn database_page(&self, p: &Pal) -> El { history::view(self, p) }
 
     fn developer_section(&self, p: &Pal) -> Option<El> {
         split::developer_section(self, p)

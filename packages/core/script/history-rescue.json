@@ -1,0 +1,6 @@
+{
+  "main": "history-rescue.mjs",
+  "mainFormat": "module",
+  "output": "history-rescue",
+  "disableExperimentalSEAWarning": true
+}

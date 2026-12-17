@@ -1,4 +1,5 @@
 /* oxlint-disable */
+import { HistoryFormat } from "../../history-format.js"
 import { Effect } from "effect"
 import { BeginTransaction, type SqlClient } from "effect/sql/SqlClient"
 import type { SqlError } from "effect/sql/SqlError"
@@ -66,15 +67,37 @@ export class EffectSQLiteSession extends SQLiteEffectSession<EffectSQLiteQueryEf
     )
   }
 
+  // A file may use a versioned physical namespace. Resolve at execution
+  // because a query can be prepared before a storage transition.
+  route?: (sql: string) => string
+
   private execute(query: Query, params: unknown[], method: SQLiteExecuteMethod | "values") {
-    const statement = this.client.unsafe(query.sql, params)
-    if (method === "values") return statement.values.pipe(Effect.withTracerEnabled(false))
-    if (method === "get")
-      return statement.withoutTransform.pipe(
-        Effect.map((rows) => rows[0]),
-        Effect.withTracerEnabled(false),
+    const run = (text: string) => {
+      const statement = this.client.unsafe(text, params)
+      if (method === "values") return statement.values
+      if (method === "get") return statement.withoutTransform.pipe(Effect.map((rows) => rows[0]))
+      return statement.withoutTransform
+    }
+    // A statement may have queued behind a layout change, including one
+    // committed by another process. Only retry a missing relation at prepare
+    // time, once, and only if schema inspection changes this SQL.
+    return Effect.suspend(() => {
+      const text = this.route ? this.route(query.sql) : query.sql
+      return run(text).pipe(
+        Effect.catch((error) => {
+          const cause = error.reason.cause
+          if (!(cause instanceof Error) || !cause.message.startsWith("no such table: ")) return Effect.fail(error)
+          return this.client.unsafe<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table'").pipe(
+            Effect.flatMap((rows) => {
+              const layout = HistoryFormat.layout(rows.map((row) => row.name))
+              this.route = layout.protected ? HistoryFormat.route : undefined
+              const next = this.route ? this.route(query.sql) : query.sql
+              return next === text ? Effect.fail(error) : run(next)
+            }),
+          )
+        }),
       )
-    return statement.withoutTransform.pipe(Effect.withTracerEnabled(false))
+    }).pipe(Effect.withTracerEnabled(false))
   }
 
   // The client's own withTransaction serializes sibling savepoints on the transaction's connection, waits for that

@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm"
 import { Effect } from "effect"
 import type { SqlClient } from "effect/sql"
 import { EffectDrizzleSqlite } from "./drizzle.js"
+import { HistoryFormat } from "./history-format.js"
 import { migrations } from "./migration.gen.js"
 import legacyCredentials from "./migration/20260805200742_import_legacy_credentials.js"
 import schema from "./schema.gen.js"
@@ -45,6 +46,12 @@ export function apply(db: Database, options = { legacyCredentials: true }) {
     const tables = yield* db.all<{ name: string }>(
       sql`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND substr(name, 1, 1) <> '_'`,
     )
+    if (HistoryFormat.layout(tables.map((table) => table.name)).protected) {
+      if (!(db.session instanceof EffectDrizzleSqlite.EffectSQLiteSession))
+        return yield* Effect.die(new Error("Unsupported history database driver"))
+      db.session.route = HistoryFormat.route
+      return yield* applyOnly(db, migrations)
+    }
     if (tables.some((table) => table.name === "session" || table.name === "session_v2"))
       return yield* applyOnly(db, migrations)
     if (tables.length > 0) return yield* Effect.die(new Error("Database is not empty and has no session table"))

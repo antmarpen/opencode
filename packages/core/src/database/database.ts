@@ -8,6 +8,7 @@ import { Global } from "@opencode/util/global"
 import { closeSync, existsSync, openSync } from "node:fs"
 import { chmod } from "node:fs/promises"
 import { isAbsolute, join } from "path"
+import { HistoryFormat } from "./history-format.js"
 import { DatabaseMigration } from "./migration.js"
 import { makeGlobalNode } from "@opencode/util/effect/app-node"
 
@@ -39,9 +40,16 @@ const databaseLayer = (lock: Effect.Effect<Semaphore.Semaphore>, legacyCredentia
       const db = yield* makeDatabase
       // Durable Object SQLite rejects tuning pragmas and `PRAGMA foreign_keys` (which it enforces by default).
       if (!EffectDrizzleSqlite.managesTransactionsNatively(db.$client)) {
+        yield* db.run("PRAGMA busy_timeout = 5000")
+        // File clients disable the driver's automatic WAL transition. Reject
+        // future or partial layouts before changing the file's journal mode.
+        if (legacyCredentials) {
+          const schema = yield* db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type='table'")
+          HistoryFormat.layout(schema.map((row) => row.name))
+        }
+        yield* db.run("PRAGMA legacy_alter_table = OFF")
         yield* db.run("PRAGMA journal_mode = WAL")
         yield* db.run("PRAGMA synchronous = NORMAL")
-        yield* db.run("PRAGMA busy_timeout = 5000")
         yield* db.run("PRAGMA cache_size = -64000")
         yield* db.run("PRAGMA foreign_keys = ON")
       }
@@ -71,7 +79,7 @@ export function layer(options: Options = { path: ":memory:" }) {
         (filename === ":memory:"
           ? databaseLayer(Semaphore.make(1))
           : databaseLayer(Effect.succeed(lockFor(filename)), true)
-        ).pipe(Layer.provide(sqliteLayer({ filename })))
+        ).pipe(Layer.provide(sqliteLayer({ filename, disableWAL: true })))
       const filename = options.path ?? ":memory:"
       if (filename === ":memory:") return provide(filename)
       const file = isAbsolute(filename) ? filename : join((yield* Global.Service).data, filename)
